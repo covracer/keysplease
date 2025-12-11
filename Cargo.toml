@@ -4,5 +4,6 @@ version = "0.1.0"
 edition = "2021"
 
 [dependencies]
+abc-parser = "0.3.0"
 colored = "2.0"
 macroquad = "0.4"
