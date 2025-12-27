@@ -1,8 +1,26 @@
-use colored::Colorize;
 use std::env;
 
 mod parse_abc;
 mod staff_display;
+
+#[derive(Debug, Clone)]
+struct Note {
+    pitch: String,
+    duration: u8,
+}
+
+impl Note {
+    fn symbol(&self) -> &'static str {
+        match self.duration {
+            1 => "♪",  // eighth
+            2 => "♩",  // quarter
+            4 => "𝅗𝅥",  // half
+            6 => "𝅗𝅥.", // dotted half
+            8 => "𝅝",  // whole
+            _ => "●",
+        }
+    }
+}
 
 macro_rules! fmt {
     (21) => {
@@ -63,25 +81,6 @@ fn display_song(info: &parse_abc::SimpleSongInfo, line_number: Option<usize>) {
 
     let staff = staff_display::StaffDisplay::new();
 
-    // Convert notes for display
-    let display_notes: Vec<String> = info
-        .notes
-        .iter()
-        .map(|n| {
-            if n == "Rest" {
-                "z".to_string()
-            } else {
-                let note_char = n.chars().next().unwrap();
-                let octave = n.chars().nth(1).unwrap_or('1');
-                match octave {
-                    '1' => note_char.to_string(),
-                    '2' => note_char.to_lowercase().to_string(),
-                    _ => note_char.to_string(),
-                }
-            }
-        })
-        .collect();
-
     // Display specific line or all lines
     if let Some(target_line) = line_number {
         if target_line == 0 || target_line > info.expanded_music_lines.len() {
@@ -101,9 +100,12 @@ fn display_song(info: &parse_abc::SimpleSongInfo, line_number: Option<usize>) {
         println!();
 
         // Extract notes from this specific line for staff display
-        let line_notes: Vec<String> = extract_notes_from_line(music_line);
+        let line_notes = extract_notes_from_line(music_line);
 
-        let line_note_refs: Vec<&str> = line_notes.iter().map(|s| s.as_str()).collect();
+        let line_note_refs: Vec<(&str, u8)> = line_notes
+            .iter()
+            .map(|n| (n.pitch.as_str(), n.duration))
+            .collect();
 
         // Display staff (whole line)
         staff.display_line(&line_note_refs);
@@ -130,8 +132,11 @@ fn display_song(info: &parse_abc::SimpleSongInfo, line_number: Option<usize>) {
             println!();
 
             // Extract notes from this specific line for staff display
-            let line_notes: Vec<String> = extract_notes_from_line(music_line);
-            let line_note_refs: Vec<&str> = line_notes.iter().map(|s| s.as_str()).collect();
+            let line_notes = extract_notes_from_line(music_line);
+            let line_note_refs: Vec<(&str, u8)> = line_notes
+                .iter()
+                .map(|n| (n.pitch.as_str(), n.duration))
+                .collect();
 
             // Display staff (whole line)
             staff.display_line(&line_note_refs);
@@ -161,7 +166,7 @@ fn display_song(info: &parse_abc::SimpleSongInfo, line_number: Option<usize>) {
     }
 }
 
-fn extract_notes_from_line(line: &str) -> Vec<String> {
+fn extract_notes_from_line(line: &str) -> Vec<Note> {
     let mut notes = Vec::new();
     let mut chars = line.chars().peekable();
 
@@ -177,41 +182,61 @@ fn extract_notes_from_line(line: &str) -> Vec<String> {
             }
             'A'..='G' | 'a'..='g' => {
                 // Handle octave indicators
-                let mut octave_mod = String::new();
                 while let Some(&next_ch) = chars.peek() {
                     match next_ch {
                         '\'' | ',' => {
                             chars.next();
-                            octave_mod.push(next_ch);
                         }
                         _ => break,
                     }
                 }
 
-                // Skip duration numbers and ornament symbols
+                // Capture duration number
+                let mut duration_str = String::new();
                 while let Some(&next_ch) = chars.peek() {
                     match next_ch {
-                        '0'..='9' | '>' | '<' => {
+                        '0'..='9' => {
+                            duration_str.push(chars.next().unwrap());
+                        }
+                        '>' | '<' => {
                             chars.next();
                         }
                         _ => break,
                     }
                 }
+                let duration = duration_str.parse::<u8>().unwrap_or(1);
 
-                // Add one note with original case preserved for staff display
-                notes.push(ch.to_string());
+                notes.push(Note {
+                    pitch: ch.to_string(),
+                    duration,
+                });
             }
             'z' => {
-                // Rest - skip duration numbers and ornaments
+                // Rest - capture duration
+                let mut duration_str = String::new();
                 while let Some(&next_ch) = chars.peek() {
                     match next_ch {
-                        '0'..='9' | '>' | '<' => {
+                        '0'..='9' => {
+                            duration_str.push(chars.next().unwrap());
+                        }
+                        '>' | '<' => {
                             chars.next();
                         }
                         _ => break,
                     }
                 }
-                notes.push("z".to_string());
+                let duration = duration_str.parse::<u8>().unwrap_or(1);
+                notes.push(Note {
+                    pitch: "z".to_string(),
+                    duration,
+                });
+            }
+            '|' => {
+                // Bar line
+                notes.push(Note {
+                    pitch: "|".to_string(),
+                    duration: 0,
+                });
             }
             '(' => {
                 // Skip parenthetical chord symbols like (Em)
@@ -227,14 +252,18 @@ fn extract_notes_from_line(line: &str) -> Vec<String> {
         }
     }
 
-    println!("Debug - Parsed notes: {:?}", notes);
+    let display: Vec<String> = notes
+        .iter()
+        .map(|n| format!("{}{}", n.pitch, n.symbol()))
+        .collect();
+    println!("Debug - Parsed notes: {:?}", display);
     notes
 }
 
 fn print_keyboard() {
-    let B = "█".black();
-    let W = "█".white();
-    let Y = "█".yellow();
+    const B: &str = "\x1b[30m█\x1b[0m";
+    const W: &str = "\x1b[37m█\x1b[0m";
+    const Y: &str = "\x1b[33m█\x1b[0m";
 
     println!(
         "   C# D#    F# G# A#    C# D#    F# G# A#    C# D#    F# G# A#    C# D#    F# G# A#   "

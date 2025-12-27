@@ -3,15 +3,12 @@ use std::fs;
 
 #[derive(Debug)]
 pub struct SimpleSongInfo {
-    pub title: String,
+    pub expanded_lyrics: Vec<String>,
+    pub expanded_music_lines: Vec<String>,
     pub key: String,
     pub meter: String,
     pub note_count: usize,
-    pub notes: Vec<String>,
-    pub lyrics: Vec<String>,
-    pub music_lines: Vec<String>,
-    pub expanded_music_lines: Vec<String>,
-    pub expanded_lyrics: Vec<String>,
+    pub title: String,
 }
 
 /// Simplifying wrapper that handles sophisticated ABC notation by preprocessing it
@@ -35,17 +32,13 @@ pub fn parse_sophisticated_abc(
     match abc_parser::abc::tune(&simplified) {
         Ok(tune) => {
             let note_count = count_notes_in_tune(&tune);
-            let notes = extract_note_names(&tune);
             Ok(SimpleSongInfo {
-                title,
+                expanded_lyrics,
+                expanded_music_lines,
                 key,
                 meter,
                 note_count,
-                notes,
-                lyrics,
-                music_lines,
-                expanded_music_lines,
-                expanded_lyrics,
+                title,
             })
         }
         Err(e) => Err(Box::new(std::io::Error::new(
@@ -255,21 +248,6 @@ fn count_notes_in_tune(tune: &Tune) -> usize {
     count
 }
 
-fn extract_note_names(tune: &Tune) -> Vec<String> {
-    let mut notes = Vec::new();
-    if let Some(body) = &tune.body {
-        for music_line in &body.music {
-            for symbol in &music_line.symbols {
-                if let MusicSymbol::Note { note, octave, .. } = symbol {
-                    let note_name = format!("{:?}{}", note, octave);
-                    notes.push(note_name);
-                }
-            }
-        }
-    }
-    notes
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -287,6 +265,5 @@ mod tests {
         assert_eq!(info.key, "G");
         assert_eq!(info.meter, "3/4");
         assert!(info.note_count > 0, "Should have parsed some notes");
-        assert!(!info.notes.is_empty(), "Should have extracted note names");
     }
 }

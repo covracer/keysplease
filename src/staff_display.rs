@@ -33,7 +33,7 @@ impl StaffDisplay {
     }
 
     /// Display a single line of music notation on ASCII staff
-    pub fn display_line(&self, notes: &[&str]) {
+    pub fn display_line(&self, notes: &[(&str, u8)]) {
         const STAFF_HEIGHT: usize = 15;
         const NOTE_WIDTH: usize = 4;
 
@@ -52,11 +52,37 @@ impl StaffDisplay {
         // Add clef symbol at the beginning
         staff_grid[6][0] = '𝄞'; // Treble clef (might not display properly in all terminals)
 
+        // Find eighth note groups for beaming
+        let mut eighth_groups: Vec<(usize, usize)> = Vec::new();
+        let mut group_start: Option<usize> = None;
+        for (i, &(_, duration)) in notes.iter().enumerate() {
+            if duration == 1 {
+                if group_start.is_none() {
+                    group_start = Some(i);
+                }
+            } else if let Some(start) = group_start {
+                if i - start >= 2 {
+                    eighth_groups.push((start, i - 1));
+                }
+                group_start = None;
+            }
+        }
+        if let Some(start) = group_start {
+            if notes.len() - start >= 2 {
+                eighth_groups.push((start, notes.len() - 1));
+            }
+        }
+
         // Place notes on the staff
-        for (i, &note) in notes.iter().enumerate() {
+        for (i, &(note, duration)) in notes.iter().enumerate() {
             let col_pos = 1 + i * NOTE_WIDTH + 2; // Position for this note
 
-            if note == "z" {
+            if note == "|" {
+                // Bar line - draw vertical line through staff
+                for row in 2..=10 {
+                    staff_grid[row][col_pos] = '|';
+                }
+            } else if note == "z" {
                 // Rest symbol
                 staff_grid[6][col_pos] = '𝄽';
             } else {
@@ -74,12 +100,18 @@ impl StaffDisplay {
                     let staff_row = 6 - position; // Convert to grid coordinates
 
                     if staff_row >= 0 && (staff_row as usize) < STAFF_HEIGHT {
-                        // Place note head
-                        staff_grid[staff_row as usize][col_pos] = '●';
+                        // Place note head based on duration
+                        let head = match duration {
+                            1 => '●',     // eighth (filled)
+                            2 => '●',     // quarter (filled)
+                            4 | 6 => '○', // half/dotted half (open)
+                            8 => '○',     // whole (open, no stem)
+                            _ => '●',
+                        };
+                        staff_grid[staff_row as usize][col_pos] = head;
 
-                        // Add stem for notes not on middle line
-                        if position != 2 {
-                            // Not on middle line
+                        // Add stem for notes (not whole notes)
+                        if duration < 8 && position != 2 {
                             if position > 2 {
                                 // Stem goes down
                                 for stem_row in (staff_row as usize + 1)
@@ -95,17 +127,54 @@ impl StaffDisplay {
                                     staff_grid[stem_row][col_pos] = '|';
                                 }
                             }
+                            // Add flag for eighth notes (only if not beamed)
+                            if duration == 1 {
+                                let in_beam = eighth_groups.iter().any(|&(s, e)| i >= s && i <= e);
+                                if !in_beam {
+                                    if position > 2 {
+                                        let flag_row =
+                                            std::cmp::min(staff_row as usize + 3, STAFF_HEIGHT - 1);
+                                        staff_grid[flag_row][col_pos + 1] = '\\';
+                                    } else {
+                                        let flag_row =
+                                            std::cmp::max(0, staff_row as i8 - 3) as usize;
+                                        staff_grid[flag_row][col_pos + 1] = '\\';
+                                    }
+                                }
+                            }
                         }
 
                         // Add ledger lines if needed
                         if staff_row < 2 || staff_row > 10 {
-                            // Above or below staff
                             if staff_row % 2 == 0 {
-                                // On a ledger line position
                                 staff_grid[staff_row as usize][col_pos - 1] = '-';
                                 staff_grid[staff_row as usize][col_pos + 1] = '-';
                             }
                         }
+                    }
+                }
+            }
+        }
+
+        // Draw beams for eighth note groups
+        for &(start, end) in &eighth_groups {
+            let start_col = 1 + start * NOTE_WIDTH + 2;
+            let end_col = 1 + end * NOTE_WIDTH + 2;
+            // Find beam row from highest stem top in group
+            let mut beam_row = STAFF_HEIGHT;
+            for idx in start..=end {
+                let col = 1 + idx * NOTE_WIDTH + 2;
+                for row in 0..STAFF_HEIGHT {
+                    if staff_grid[row][col] == '|' {
+                        beam_row = std::cmp::min(beam_row, row);
+                        break;
+                    }
+                }
+            }
+            if beam_row < STAFF_HEIGHT {
+                for col in start_col..=end_col {
+                    if staff_grid[beam_row][col] == ' ' || staff_grid[beam_row][col] == '-' {
+                        staff_grid[beam_row][col] = '=';
                     }
                 }
             }
@@ -118,81 +187,6 @@ impl StaffDisplay {
         }
         println!(); // Empty line after staff
     }
-
-    /// Display multiple lines of music with pause between each
-    pub fn display_lines_with_pause(&self, lines: &[Vec<&str>]) {
-        for (i, line) in lines.iter().enumerate() {
-            println!("♪ Measure {} ♪", i + 1);
-            self.display_line(line);
-
-            if i < lines.len() - 1 {
-                println!("Press Enter for next measure...");
-                let mut input = String::new();
-                std::io::stdin().read_line(&mut input).unwrap();
-            }
-        }
-    }
-
-    /// Simple ASCII staff for basic display
-    pub fn display_simple_staff(&self, notes: &[&str]) {
-        println!("  ♪ Musical Staff ♪");
-        println!("  ==================");
-        println!();
-
-        // Simple 5-line staff
-        let staff_lines = [
-            "  ________________________",
-            "  |  |  |  |  |  |  |  |  ",
-            "  ________________________",
-            "  |  |  |  |  |  |  |  |  ",
-            "  ________________________",
-            "  |  |  |  |  |  |  |  |  ",
-            "  ________________________",
-            "  |  |  |  |  |  |  |  |  ",
-            "  ________________________",
-        ];
-
-        for line in &staff_lines {
-            println!("{}", line);
-        }
-
-        // Display note names below
-        print!("    ");
-        for note in notes {
-            print!("{:<3} ", note);
-        }
-        println!();
-        println!();
-    }
-}
-
-/// Demo function to show staff display capabilities
-pub fn demo_staff_display() {
-    let staff = StaffDisplay::new();
-
-    println!("🎼 ASCII Staff Display Demo");
-    println!("============================");
-    println!();
-
-    // Demo with simple scale
-    let c_scale = vec!["C", "D", "E", "F", "G", "A", "B", "c"];
-    println!("C Major Scale:");
-    staff.display_simple_staff(&c_scale);
-
-    // Demo with Christmas tree notes
-    let christmas_tree_measures = vec![
-        vec!["D", "G", "G", "A"],
-        vec!["B", "B", "B", "B"],
-        vec!["A", "c", "F", "G"],
-        vec!["z", "d", "e", "d"],
-    ];
-
-    println!("O Christmas Tree (first few measures):");
-    println!("Press Enter to see each measure...");
-    let mut input = String::new();
-    std::io::stdin().read_line(&mut input).unwrap();
-
-    staff.display_lines_with_pause(&christmas_tree_measures);
 }
 
 #[cfg(test)]
